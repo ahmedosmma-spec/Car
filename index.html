@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<meta name="theme-color" content="#0e141c" />
+<title>سباق السيارات</title>
+
+<!-- three.js r160 from a CDN. GLTFLoader is loaded from the addons folder of the same package. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+  :root { --accent: #ffb020; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #0e141c; color: #fff;
+    font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .hidden { display: none !important; }
+
+  /* Full-screen WebGL canvas. Every 2D screen sits on top of it. */
+  #gl { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+
+  .screen { position: fixed; inset: 0; z-index: 1; display: none; }
+  .screen.active { display: block; }
+
+  /* ---------- Loading / error ---------- */
+  #loading { z-index: 5; background: #0e141c; }
+  #loading.active { display: flex; align-items: center; justify-content: center; }
+  .box { width: min(92vw, 420px); text-align: center; padding: 20px; }
+  .logo { font-size: 1.8rem; font-weight: 800; margin-bottom: 22px; }
+  .bar { height: 12px; border-radius: 8px; background: #253040; overflow: hidden; }
+  #barFill { height: 100%; width: 0; background: linear-gradient(90deg, #ffb020, #ff6a2b); transition: width .2s; }
+  #loadText { margin-top: 12px; opacity: .85; font-size: 1rem; }
+  .err {
+    margin-top: 18px; background: rgba(255, 77, 77, .12); border: 1px solid rgba(255, 77, 77, .5);
+    border-radius: 14px; padding: 14px; text-align: start;
+  }
+  .err p { margin: 0 0 8px; line-height: 1.7; }
+  .err ul {
+    margin: 8px 0 0; padding-inline-start: 18px; font-size: .85rem; line-height: 1.6;
+    direction: ltr; text-align: left; max-height: 30vh; overflow: auto;
+  }
+
+  .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+  .btn {
+    min-height: 52px; padding: 0 22px; border: 0; border-radius: 14px; background: var(--accent);
+    color: #1a1200; font-family: inherit; font-size: 1.05rem; font-weight: 700; cursor: pointer;
+  }
+  .btn.secondary { background: #2a3444; color: #fff; }
+  .btn:disabled { opacity: .4; cursor: default; }
+
+  /* ---------- Garage ---------- */
+  #garage { flex-direction: column; background: transparent; }
+  #garage.active { display: flex; }
+  .g-head { text-align: center; padding: calc(env(safe-area-inset-top) + 16px) 16px 4px; }
+  .g-head h1 { margin: 0; font-size: 1.6rem; }
+  .g-head p { margin: 6px 0 0; opacity: .75; font-size: .95rem; }
+  .carousel {
+    flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden;
+    scroll-snap-type: x mandatory; padding: 0 11vw; direction: rtl;
+    scrollbar-width: none; touch-action: pan-x; -webkit-overflow-scrolling: touch;
+  }
+  .carousel::-webkit-scrollbar { display: none; }
+  .car-card {
+    flex: 0 0 78vw; scroll-snap-align: center; display: flex; flex-direction: column;
+    align-items: center; gap: 6px; padding: 6px 0 max(14px, env(safe-area-inset-bottom));
+  }
+  .preview {
+    flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center;
+    border-radius: 18px; border: 1px solid rgba(255, 255, 255, .08);
+  }
+  .preview.unavailable { color: #8a94a3; }
+  .car-name { font-size: 1.15rem; font-weight: 700; text-align: center; }
+  .car-meta { opacity: .6; font-size: .9rem; }
+
+  /* ---------- Race HUD ---------- */
+  #race { pointer-events: none; }
+  .hud-top {
+    position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 10px; right: 10px;
+    display: flex; gap: 8px; justify-content: space-between;
+  }
+  .chip {
+    flex: 1; background: rgba(10, 14, 20, .72); border-radius: 12px; padding: 6px 8px;
+    font-size: .8rem; text-align: center; min-width: 0;
+  }
+  .chip b { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; direction: ltr; }
+  .chip.big b { font-size: 1.35rem; }
+  .hud-sub {
+    position: absolute; top: calc(env(safe-area-inset-top) + 80px); left: 10px; right: 10px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: .95rem; font-weight: 700; text-shadow: 0 1px 3px #000;
+  }
+  .mini {
+    pointer-events: auto; background: rgba(10, 14, 20, .72); color: #fff;
+    border: 1px solid rgba(255, 255, 255, .3); border-radius: 10px; padding: 6px 12px;
+    font-family: inherit; font-size: .9rem;
+  }
+  .countdown {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: clamp(4rem, 22vw, 9rem); font-weight: 900; text-shadow: 0 4px 18px #000;
+  }
+  .controls {
+    position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between;
+    align-items: flex-end; direction: ltr; padding: 0 12px calc(env(safe-area-inset-bottom) + 14px);
+  }
+  .pad { display: flex; gap: 12px; }
+  .ctl {
+    pointer-events: auto; width: clamp(84px, 22vw, 108px); height: clamp(84px, 22vw, 108px);
+    border-radius: 24px; border: 2px solid rgba(255, 255, 255, .4); background: rgba(10, 14, 20, .5);
+    color: #fff; font-family: inherit; font-size: 1.1rem; font-weight: 700; touch-action: none;
+  }
+  .ctl.gas { background: rgba(46, 204, 113, .45); }
+  .ctl.on { background: rgba(255, 176, 32, .9); color: #1a1200; }
+  .ctl.gas.on { background: rgba(46, 204, 113, .95); }
+
+  /* ---------- Finish overlay ---------- */
+  #finish {
+    position: fixed; inset: 0; z-index: 4; background: rgba(5, 8, 12, .72);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #finish.hidden { display: none; }
+  #finish .panel { width: min(90vw, 380px); background: #141b26; border-radius: 20px; padding: 22px; text-align: center; }
+  #finish h2 { margin: 0 0 12px; font-size: 1.5rem; }
+  .stat {
+    display: flex; justify-content: space-between; align-items: center; padding: 12px 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 1.05rem;
+  }
+  .stat b { font-size: 1.25rem; font-variant-numeric: tabular-nums; direction: ltr; }
+</style>
+</head>
+<body>
+
+<canvas id="gl"></canvas>
+
+<!-- Loading screen (also shows model errors) -->
+<div id="loading" class="screen active">
+  <div class="box">
+    <div class="logo">سباق السيارات</div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div id="loadText">جارٍ تحميل النماذج...</div>
+    <div id="errBox" class="err hidden">
+      <p id="errText"></p>
+      <ul id="errList"></ul>
+      <div class="row">
+        <button id="btnRetry" class="btn">إعادة المحاولة</button>
+        <button id="btnContinue" class="btn secondary hidden">المتابعة بالسيارات المتاحة</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Garage: swipeable list of cars with rotating 3D previews -->
+<div id="garage" class="screen">
+  <header class="g-head">
+    <h1>اختر سيارتك</h1>
+    <p>اسحب يميناً أو يساراً لتصفح السيارات</p>
+  </header>
+  <div id="carousel" class="carousel"></div>
+</div>
+
+<!-- Race HUD and touch controls -->
+<div id="race" class="screen">
+  <div class="hud-top">
+    <div class="chip">اللفة <b id="hLap">1 / 3</b></div>
+    <div class="chip big">زمن اللفة <b id="hLapTime">0:00.00</b></div>
+    <div class="chip">أفضل لفة <b id="hBest">--</b></div>
+  </div>
+  <div class="hud-sub">
+    <span id="hSpeed">0 كم/س</span>
+    <span id="hPos">المركز 1 / 4</span>
+    <button id="btnExit" class="mini">الكراج</button>
+  </div>
+  <div id="countdown" class="countdown"></div>
+  <div class="controls">
+    <div class="pad">
+      <button id="btnLeft" class="ctl">يسار</button>
+      <button id="btnRight" class="ctl">يمين</button>
+    </div>
+    <div class="pad">
+      <button id="btnBrake" class="ctl">فرامل</button>
+      <button id="btnGas" class="ctl gas">غاز</button>
+    </div>
+  </div>
+</div>
+
+<!-- Finish screen -->
+<div id="finish" class="hidden">
+  <div class="panel">
+    <h2>انتهى السباق</h2>
+    <div class="stat"><span>الزمن الكلي</span><b id="fTotal">--</b></div>
+    <div class="stat"><span>أفضل لفة</span><b id="fBest">--</b></div>
+    <div class="stat"><span>المركز النهائي</span><b id="fPos">--</b></div>
+    <div class="row">
+      <button id="btnAgain" class="btn">سباق جديد</button>
+      <button id="btnToGarage" class="btn secondary">الكراج</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+// =====================================================================
+// 1. CONFIGURATION
+// =====================================================================
+
+// Folder (relative to index.html) that holds the GLB car models.
+const MODEL_DIR = './models/';
+
+// Every model is normalized to this length (scene units, roughly metres).
+const CAR_LENGTH = 4.2;
+
+const LAPS = 3;               // laps per race
+const AI_COUNT = 3;           // number of AI opponents
+const ROAD_HALF = 7;          // half width of the asphalt
+const SAMPLES = 900;          // centreline samples; must be divisible by WP_STEP
+const WP_STEP = 20;           // AI waypoint spacing, in samples
+const TRACK_SCALE = 0.75;     // scales the control points below
+const FIXED_STEP = 1 / 60;    // physics step in seconds
+
+// Arcade physics tuning.
+const PHYS = {
+  accel: 26,                // engine acceleration (u/s^2)
+  brake: 42,                // braking deceleration (u/s^2)
+  reverseAccel: 14,         // reverse acceleration (u/s^2)
+  reverseMax: 14,           // top reverse speed (u/s)
+  roll: 7,                  // coasting deceleration (u/s^2)
+  drag: 0.10,               // air drag, fraction of speed lost per second
+  maxSpeed: 52,             // top speed (u/s), about 187 km/h
+  turnRate: 2.0,            // maximum yaw rate in rad/s at low speed
+  grip: 9,                  // lateral grip when driving normally
+  gripDrift: 2.0,           // lateral grip while drifting
+  maxLat: ROAD_HALF - 1.1   // how far the car centre may move from the centreline
+};
+
+// The 20 cars. File names must match ./models/ exactly.
+// "yaw" (optional, radians) turns a model if its nose does not point along +Z.
+const CARS = [
+  { file: 'white-luxury-suv.glb',            name: 'دفع رباعي فاخر أبيض' },
+  { file: 'yellow-taxi-cab.glb',             name: 'سيارة أجرة صفراء' },
+  { file: '1960s-fastback-coupe.glb',        name: 'كوبيه فاست باك ستينيات' },
+  { file: 'japanese-style-police-car.glb',   name: 'سيارة شرطة يابانية' },
+  { file: 'black-suv.glb',                   name: 'دفع رباعي أسود' },
+  { file: 'lifted-pickup-truck.glb',         name: 'بيك أب مرتفعة' },
+  { file: 'black-electric-pickup-truck.glb', name: 'بيك أب كهربائية سوداء' },
+  { file: 'red-sports-car.glb',              name: 'سيارة رياضية حمراء' },
+  { file: 'black-and-white-police-car.glb',  name: 'سيارة شرطة بالأبيض والأسود' },
+  { file: 'formula-race-car.glb',            name: 'سيارة فورمولا' },
+  { file: 'gt-race-car.glb',                 name: 'سيارة سباق جي تي' },
+  { file: 'widebody-supercar.glb',           name: 'سوبركار عريضة' },
+  { file: 'classic-rally-car.glb',           name: 'سيارة رالي كلاسيكية' },
+  { file: 'track-only-hypercar.glb',         name: 'هايبركار للحلبة فقط' },
+  { file: 'realistic-modern-car.glb',        name: 'سيارة حديثة واقعية' },
+  { file: 'supercar.glb',                    name: 'سوبركار' },
+  { file: 'luxury-coupe.glb',                name: 'كوبيه فاخرة' },
+  { file: 'black-crossover-suv.glb',         name: 'كروس أوفر أسود' },
+  { file: 'jdm-tuner-sports-car.glb',        name: 'سيارة تيونر يابانية' },
+  { file: 'blue-sports-car.glb',             name: 'سيارة رياضية زرقاء' }
+];
+
+// Track centreline control points (closed loop), before TRACK_SCALE is applied.
+const TRACK_POINTS = [
+  [0, 0], [60, -10], [120, -5], [160, 20], [170, 70], [140, 110], [90, 120], [60, 95],
+  [40, 140], [-10, 160], [-70, 150], [-100, 110], [-90, 60], [-130, 30], [-150, -20],
+  [-120, -70], [-60, -80], [-30, -40]
+];
+
+// Keyboard mapping, for testing on a desktop.
+const KEYMAP = {
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'up', KeyW: 'up',
+  ArrowDown: 'down', KeyS: 'down',
+  Space: 'space'
+};
+
+// =====================================================================
+// 2. SHARED STATE AND HELPERS (no THREE dependency)
+// =====================================================================
+
+const $ = id => document.getElementById(id);
+const keys = {};
+const touch = { left: false, right: false, gas: false, brake: false };
+
+let renderer = null, sceneRace = null, cameraRace = null, sunLight = null;
+let trackRoot = null, carsRoot = null, camLook = null;
+let track = null;             // { pts, tan, nR } sampled centreline
+let templates = [];           // normalized car templates; null when a model failed
+let garageSlots = [];         // { el, scene, camera, pivot } for the garage previews
+let mode = 'loading';         // 'loading' | 'garage' | 'race'
+let raceState = 'idle';       // 'idle' | 'countdown' | 'running' | 'finished'
+let countdownLeft = 0, goTimer = 0, raceTime = 0, accumulator = 0, finishDelay = 0;
+let finishShown = false, camSnap = true, playerSteer = 0, selectedIndex = 0;
+let raceCars = [], player = null, finishOrder = [];
+let lastTime = performance.now();
+
+function setText(id, value) {
+  const el = $(id);
+  if (el && el.textContent !== value) el.textContent = value;
+}
+
+function fmtTime(t) {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, '0')}`;
+}
+
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function wrapAngle(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+
+// Error/loading panel. Works before THREE is available.
+function showLoadError(message, files, canContinue) {
+  $('loading').classList.add('active');
+  $('errText').textContent = message;
+  const list = $('errList');
+  list.innerHTML = '';
+  for (const f of files) {
+    const li = document.createElement('li');
+    li.textContent = f;
+    list.appendChild(li);
+  }
+  $('errBox').classList.remove('hidden');
+  $('btnContinue').classList.toggle('hidden', !canContinue);
+}
+
+function setLoadProgress(frac, done) {
+  $('barFill').style.width = (frac * 100).toFixed(1) + '%';
+  $('loadText').textContent = `جارٍ تحميل النماذج... ${Math.round(frac * 100)}٪ (${done} / ${CARS.length})`;
+}
+
+function setMode(m) {
+  mode = m;
+  $('loading').classList.toggle('active', m === 'loading');
+  $('garage').classList.toggle('active', m === 'garage');
+  $('race').classList.toggle('active', m === 'race');
+  if (m !== 'race') $('finish').classList.add('hidden');
+}
+
+// =====================================================================
+// 3. LOAD THREE.JS AND GLTFLoader
+// =====================================================================
+
+let THREE, GLTFLoader;
+try {
+  THREE = await import('three');
+  ({ GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'));
+} catch (err) {
+  console.error(err);
+  showLoadError('تعذر تحميل مكتبة الرسم ثلاثية الأبعاد. تحقق من اتصال الإنترنت ثم أعد تحميل الصفحة.', [], false);
+  throw err;
+}
+
+// Shared temporaries, created once THREE exists.
+const _obj = new THREE.Object3D();
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+camLook = new THREE.Vector3();
+
+// =====================================================================
+// 4. RENDERER AND SCENES
+// =====================================================================
+
+function setupRenderer() {
+  renderer = new THREE.WebGLRenderer({
+    canvas: $('gl'),
+    antialias: true,
+    powerPreference: 'high-performance'
+  });
+  // Pixel ratio capped at 2 for mid-range phones.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setClearColor(0x0e141c, 1);
+  // We clear manually, because the garage draws several viewports per frame.
+  renderer.autoClear = false;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+
+  window.addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight, false);
+    if (cameraRace) {
+      cameraRace.aspect = innerWidth / innerHeight;
+      cameraRace.updateProjectionMatrix();
+    }
+  });
+}
+
+// Builds the closed-loop centreline with arc-length sampling.
+function buildTrack() {
+  const pts3 = TRACK_POINTS.map(([x, z]) => new THREE.Vector3(x * TRACK_SCALE, 0, z * TRACK_SCALE));
+  const curve = new THREE.CatmullRomCurve3(pts3, true, 'centripetal');
+  const spaced = curve.getSpacedPoints(SAMPLES);
+  const pts = [], tan = [], nR = [];
+  for (let i = 0; i < SAMPLES; i++) {
+    const p = spaced[i];
+    pts.push(new THREE.Vector3(p.x, 0, p.z));
+    const t = curve.getTangentAt(i / SAMPLES);
+    t.y = 0;
+    t.normalize();
+    tan.push(t);
+    // Right-hand normal on the ground plane: positive lateral offset = right side.
+    nR.push(new THREE.Vector3(t.z, 0, -t.x));
+  }
+  track = { pts, tan, nR };
+}
+
+// Builds a flat ribbon between two lateral offsets, using only the samples where pred(i) is true.
+function buildStrip(pred, offA, offB, y) {
+  const pos = [];
+  const { pts, nR } = track;
+  for (let i = 0; i < SAMPLES; i++) {
+    if (!pred(i)) continue;
+    const j = (i + 1) % SAMPLES;
+    const pi = pts[i], pj = pts[j], ni = nR[i], nj = nR[j];
+    const ai = [pi.x + ni.x * offA, y, pi.z + ni.z * offA];
+    const bi = [pi.x + ni.x * offB, y, pi.z + ni.z * offB];
+    const aj = [pj.x + nj.x * offA, y, pj.z + nj.z * offA];
+    const bj = [pj.x + nj.x * offB, y, pj.z + nj.z * offB];
+    // Winding is chosen so the faces point up.
+    pos.push(...ai, ...aj, ...bi, ...bi, ...aj, ...bj);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Sets one instance matrix in an InstancedMesh.
+function setInst(mesh, k, x, y, z, ry, sx, sy, sz) {
+  _obj.position.set(x, y, z);
+  _obj.rotation.set(0, ry, 0);
+  _obj.scale.set(sx, sy, sz);
+  _obj.updateMatrix();
+  mesh.setMatrixAt(k, _obj.matrix);
+}
+
+// True if (x, z) is at least minD away from every centreline sample.
+function isClearOfTrack(x, z, minD) {
+  const m2 = minD * minD;
+  for (const p of track.pts) {
+    const dx = p.x - x, dz = p.z - z;
+    if (dx * dx + dz * dz < m2) return false;
+  }
+  return true;
+}
+
+function buildTrackMeshes() {
+  const make = (geo, color) => {
+    const mat = new THREE.MeshLambertMaterial({
+      color, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.receiveShadow = true;
+    trackRoot.add(m);
+    return m;
+  };
+  const all = () => true;
+
+  // Asphalt
+  make(buildStrip(all, -ROAD_HALF, ROAD_HALF, 0), 0x3a3d43);
+  // Dashed centre line
+  make(buildStrip(i => Math.floor(i / 12) % 2 === 0, -0.18, 0.18, 0.02), 0xf2f2f2);
+  // Solid edge lines
+  make(buildStrip(all, -ROAD_HALF + 0.35, -ROAD_HALF + 0.65, 0.02), 0xf2f2f2);
+  make(buildStrip(all, ROAD_HALF - 0.65, ROAD_HALF - 0.35, 0.02), 0xf2f2f2);
+  // Red and white kerbs on both sides
+  for (const [a, b] of [[-ROAD_HALF - 0.9, -ROAD_HALF], [ROAD_HALF, ROAD_HALF + 0.9]]) {
+    make(buildStrip(i => Math.floor(i / 5) % 2 === 0, a, b, 0.012), 0xd62828);
+    make(buildStrip(i => Math.floor(i / 5) % 2 === 1, a, b, 0.012), 0xf2f2f2);
+  }
+  // Start/finish line at sample 0
+  make(buildStrip(i => i === 0, -ROAD_HALF, ROAD_HALF, 0.025), 0xffffff);
+
+  // Start/finish gantry
+  const p0 = track.pts[0], t0 = track.tan[0], n0 = track.nR[0];
+  const ang = Math.atan2(t0.x, t0.z);
+  const gantryMat = new THREE.MeshLambertMaterial({ color: 0x20262e });
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(2 * ROAD_HALF + 3, 0.7, 0.7), gantryMat);
+  beam.position.set(p0.x, 6.4, p0.z);
+  beam.rotation.y = ang;
+  trackRoot.add(beam);
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.7, 6.4, 0.7), gantryMat);
+    post.position.set(p0.x + n0.x * side * (ROAD_HALF + 1.5), 3.2, p0.z + n0.z * side * (ROAD_HALF + 1.5));
+    trackRoot.add(post);
+  }
+}
+
+// Guardrails, cones, trees, buildings. All of them are built from boxes and cones.
+function buildDecor() {
+  const { pts, nR, tan } = track;
+  let seed = 4242;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+
+  // Guardrails on both sides, as instanced boxes
+  const railCount = (SAMPLES / 4) * 2;
+  const rails = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.35, 0.9, 3.4),
+    new THREE.MeshLambertMaterial({ color: 0xd7dbe0 }),
+    railCount
+  );
+  let k = 0;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < SAMPLES; i += 4) {
+      const off = side * (ROAD_HALF + 1.5);
+      setInst(rails, k++, pts[i].x + nR[i].x * off, 0.45, pts[i].z + nR[i].z * off,
+        Math.atan2(tan[i].x, tan[i].z), 1, 1, 1);
+    }
+  }
+  rails.instanceMatrix.needsUpdate = true;
+  rails.receiveShadow = true;
+  trackRoot.add(rails);
+
+  // Orange traffic cones on the kerbs
+  const coneCount = (SAMPLES / 30) * 2;
+  const cones = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.3, 0.9, 8),
+    new THREE.MeshLambertMaterial({ color: 0xff7a1a }),
+    coneCount
+  );
+  k = 0;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < SAMPLES; i += 30) {
+      const off = side * (ROAD_HALF + 0.45);
+      setInst(cones, k++, pts[i].x + nR[i].x * off, 0.45, pts[i].z + nR[i].z * off, 0, 1, 1, 1);
+    }
+  }
+  cones.instanceMatrix.needsUpdate = true;
+  trackRoot.add(cones);
+
+  // Trees: random positions, kept clear of the road
+  const trees = [];
+  for (let a = 0; a < 1200 && trees.length < 140; a++) {
+    const i = Math.floor(rnd() * SAMPLES);
+    const side = rnd() < 0.5 ? -1 : 1;
+    const off = side * (ROAD_HALF + 5 + rnd() * 16);
+    const x = pts[i].x + nR[i].x * off, z = pts[i].z + nR[i].z * off;
+    if (isClearOfTrack(x, z, ROAD_HALF + 5)) trees.push({ x, z, s: 0.8 + rnd() * 0.6 });
+  }
+  const trunks = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.5, 2, 0.5), new THREE.MeshLambertMaterial({ color: 0x6b4a2b }), trees.length);
+  const leaves = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(2, 5, 7), new THREE.MeshLambertMaterial({ color: 0x2f7d3a }), trees.length);
+  trees.forEach((t, j) => {
+    setInst(trunks, j, t.x, t.s, t.z, 0, t.s, t.s, t.s);
+    setInst(leaves, j, t.x, 4.5 * t.s, t.z, 0, t.s, t.s, t.s);
+  });
+  trunks.instanceMatrix.needsUpdate = true;
+  leaves.instanceMatrix.needsUpdate = true;
+  leaves.castShadow = true;
+  trackRoot.add(trunks, leaves);
+
+  // Buildings: boxes with random colours, placed far from the road
+  const palette = [0xc9b99a, 0x8e9aa6, 0xd9d2c5, 0x6d7d8c, 0xb55a44];
+  const blds = [];
+  for (let a = 0; a < 1000 && blds.length < 36; a++) {
+    const i = Math.floor(rnd() * SAMPLES);
+    const side = rnd() < 0.5 ? -1 : 1;
+    const off = side * (ROAD_HALF + 14 + rnd() * 30);
+    const x = pts[i].x + nR[i].x * off, z = pts[i].z + nR[i].z * off;
+    if (isClearOfTrack(x, z, ROAD_HALF + 12)) {
+      blds.push({
+        x, z, ry: Math.atan2(tan[i].x, tan[i].z),
+        sx: 6 + rnd() * 8, sy: 6 + rnd() * 16, sz: 6 + rnd() * 8,
+        color: palette[Math.floor(rnd() * palette.length)]
+      });
+    }
+  }
+  const bld = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), blds.length);
+  blds.forEach((b, j) => {
+    setInst(bld, j, b.x, b.sy / 2, b.z, b.ry, b.sx, b.sy, b.sz);
+    bld.setColorAt(j, new THREE.Color(b.color));
+  });
+  bld.instanceMatrix.needsUpdate = true;
+  if (bld.instanceColor) bld.instanceColor.needsUpdate = true;
+  bld.receiveShadow = true;
+  trackRoot.add(bld);
+}
+
+function setupRaceScene() {
+  sceneRace = new THREE.Scene();
+  sceneRace.background = new THREE.Color(0xa9cde6);
+  sceneRace.fog = new THREE.Fog(0xa9cde6, 140, 460);
+
+  sceneRace.add(new THREE.HemisphereLight(0xeaf4ff, 0x3f5a2e, 1.0));
+
+  // One directional sun with a tight shadow camera that follows the player.
+  sunLight = new THREE.DirectionalLight(0xfff4e0, 2.2);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  const sc = sunLight.shadow.camera;
+  sc.left = -24; sc.right = 24; sc.top = 24; sc.bottom = -24;
+  sc.near = 1; sc.far = 160;
+  sc.updateProjectionMatrix();
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.03;
+  sceneRace.add(sunLight);
+  sceneRace.add(sunLight.target);
+
+  // Grass ground
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(2400, 2400),
+    new THREE.MeshLambertMaterial({ color: 0x3f7d3b })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.05;
+  ground.receiveShadow = true;
+  sceneRace.add(ground);
+
+  trackRoot = new THREE.Group();
+  carsRoot = new THREE.Group();
+  sceneRace.add(trackRoot, carsRoot);
+
+  cameraRace = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 900);
+
+  buildTrackMeshes();
+  buildDecor();
+}
+
+// =====================================================================
+// 5. MODEL LOADING AND NORMALIZATION
+// =====================================================================
+
+// Scales the model so its length is CAR_LENGTH, centres it on X/Z and puts its lowest point on y = 0.
+function normalizeModel(src, meta) {
+  // Remove lights and cameras that some GLB files carry.
+  const extras = [];
+  src.traverse(o => { if (o.isLight || o.isCamera) extras.push(o); });
+  extras.forEach(o => o.removeFromParent());
+
+  const wrapper = new THREE.Group();
+  wrapper.add(src);
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+
+  // Step 1: the longest horizontal axis becomes the length axis (Z).
+  box.setFromObject(wrapper).getSize(size);
+  if (size.x > size.z) {
+    src.rotation.y = Math.PI / 2;
+    wrapper.updateMatrixWorld(true);
+    box.setFromObject(wrapper).getSize(size);
+  }
+  if (!(size.z > 0)) throw new Error(`Empty model: ${meta.file}`);
+
+  // Step 2: scale so the car is CAR_LENGTH long.
+  const s = CAR_LENGTH / size.z;
+  src.scale.setScalar(s);
+  wrapper.updateMatrixWorld(true);
+
+  // Step 3: centre on X/Z and drop the bottom of the bounding box to y = 0.
+  box.setFromObject(wrapper);
+  const c = box.getCenter(new THREE.Vector3());
+  src.position.set(-c.x, -box.min.y, -c.z);
+  wrapper.updateMatrixWorld(true);
+
+  return wrapper;
+}
+
+// Loads one model. onFraction receives 0..0.95 while downloading.
+function loadOne(loader, i, onFraction) {
+  return new Promise((resolve, reject) => {
+    loader.load(
+      MODEL_DIR + CARS[i].file,
+      gltf => {
+        try { resolve(normalizeModel(gltf.scene, CARS[i])); }
+        catch (e) { reject(e); }
+      },
+      ev => { if (ev && ev.total > 0) onFraction(0.95 * ev.loaded / ev.total); },
+      err => reject(err)
+    );
+  });
+}
+
+// Loads all models with a pool of 3 concurrent downloads. Returns the names of failed files.
+async function loadModels() {
+  const loader = new GLTFLoader();
+  const fractions = new Array(CARS.length).fill(0);
+  let finished = 0;
+  const report = () => {
+    const avg = fractions.reduce((a, b) => a + b, 0) / CARS.length;
+    setLoadProgress(avg, finished);
+  };
+  const queue = CARS.map((_, i) => i);
+  const worker = async () => {
+    while (queue.length) {
+      const i = queue.shift();
+      try {
+        templates[i] = await loadOne(loader, i, f => { fractions[i] = f; report(); });
+      } catch (err) {
+        console.error('Failed to load', CARS[i].file, err);
+        templates[i] = null;
+      }
+      fractions[i] = 1;
+      finished++;
+      report();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return CARS.filter((_, i) => !templates[i]).map(c => c.file);
+}
+
+// Returns a copy of a car template. Race cars cast shadows; garage previews do not.
+function cloneCar(i, shadows) {
+  const root = templates[i].clone(true);
+  root.rotation.y = CARS[i].yaw || 0;
+  root.traverse(o => {
+    if (o.isMesh) { o.castShadow = shadows; o.receiveShadow = shadows; }
+  });
+  return root;
+}
+
+// =====================================================================
+// 6. GARAGE
+// =====================================================================
+
+function buildGarage() {
+  const carousel = $('carousel');
+  carousel.innerHTML = '';
+  garageSlots = [];
+
+  CARS.forEach((car, i) => {
+    const card = document.createElement('section');
+    card.className = 'car-card';
+
+    const preview = document.createElement('div');
+    preview.className = 'preview';
+
+    const name = document.createElement('div');
+    name.className = 'car-name';
+    name.textContent = car.name;
+
+    const meta = document.createElement('div');
+    meta.className = 'car-meta';
+    meta.textContent = `${i + 1} / ${CARS.length}`;
+
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = 'اختيار وبدء السباق';
+    btn.addEventListener('click', () => startRace(i));
+
+    if (!templates[i]) {
+      preview.classList.add('unavailable');
+      preview.textContent = 'غير متوفرة';
+      btn.disabled = true;
+    }
+
+    card.append(preview, name, meta, btn);
+    carousel.appendChild(card);
+
+    if (templates[i]) {
+      // Each card gets its own small scene. All scenes are drawn with one renderer.
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 1.4));
+      const dl = new THREE.DirectionalLight(0xffffff, 2.2);
+      dl.position.set(5, 8, 6);
+      scene.add(dl);
+
+      const pivot = new THREE.Group();
+      pivot.add(cloneCar(i, false));
+      scene.add(pivot);
+
+      const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+      camera.position.set(6.3, 3.0, 6.3);
+      camera.lookAt(0, 0.7, 0);
+
+      garageSlots.push({ el: preview, scene, camera, pivot });
+    }
+  });
+}
+
+// Draws each visible preview into its card's rectangle on the shared canvas.
+function updateGarage(dt) {
+  const W = innerWidth, H = innerHeight;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.clear();
+  renderer.setScissorTest(true);
+
+  for (const s of garageSlots) {
+    const r = s.el.getBoundingClientRect();
+    // Skip cards that are off screen.
+    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > H || r.right < 0 || r.left > W) continue;
+
+    s.pivot.rotation.y += dt * 0.9;
+
+    // WebGL origin is bottom-left, so convert the rectangle.
+    const x = r.left, y = H - r.bottom, w = r.width, h = r.height;
+    renderer.setViewport(x, y, w, h);
+    renderer.setScissor(x, y, w, h);
+    s.camera.aspect = w / h;
+    s.camera.updateProjectionMatrix();
+    renderer.clear();
+    renderer.render(s.scene, s.camera);
+  }
+  renderer.setScissorTest(false);
+}
+
+function enterGarage() {
+  raceState = 'idle';
+  if (carsRoot) carsRoot.clear();
+  raceCars = [];
+  player = null;
+  setMode('garage');
+}
+
+// =====================================================================
+// 7. RACE SETUP
+// =====================================================================
+
+// Creates a car on the starting grid. slot 1 is the player.
+function makeRaceCar(carIdx, slot, isPlayer, laneOff) {
+  // Grid: each slot sits 9 samples further back from the start line.
+  const idx = (SAMPLES - (6 + slot * 9)) % SAMPLES;
+  const p = track.pts[idx], n = track.nR[idx], t = track.tan[idx];
+  const lane = slot % 2 === 0 ? -3.2 : 3.2;
+
+  const group = new THREE.Group();
+  group.add(cloneCar(carIdx, true));
+  carsRoot.add(group);
+
+  return {
+    isPlayer,
+    group,
+    carIdx,
+    pos: new THREE.Vector3(p.x + n.x * lane, 0, p.z + n.z * lane),
+    v: new THREE.Vector3(),
+    h: Math.atan2(t.x, t.z),        // heading: forward = (sin h, cos h)
+    idx,                            // nearest centreline sample
+    crossings: 0,                   // times the start line has been crossed forward
+    laps: [],
+    lapStart: 0,
+    finished: false,
+    finishTime: 0,
+    laneOff,                        // AI: lateral offset of its target line
+    speedFactor: isPlayer ? 1 : 0.86 + Math.random() * 0.11
+  };
+}
+
+function startRace(index) {
+  if (!templates[index]) return;
+  selectedIndex = index;
+  carsRoot.clear();
+  finishOrder = [];
+  finishShown = false;
+  finishDelay = 0.9;
+
+  // AI pool: every other loaded car, shuffled.
+  const pool = CARS.map((_, k) => k).filter(k => k !== index && templates[k]);
+  for (let k = pool.length - 1; k > 0; k--) {
+    const r = Math.floor(Math.random() * (k + 1));
+    [pool[k], pool[r]] = [pool[r], pool[k]];
+  }
+
+  player = makeRaceCar(index, 1, true, 0);
+  raceCars = [player];
+  const aiSlots = [0, 2, 3];
+  const aiLanes = [-3, 3, 0];
+  for (let a = 0; a < AI_COUNT; a++) {
+    const carIdx = pool.length ? pool[a % pool.length] : index;
+    raceCars.push(makeRaceCar(carIdx, aiSlots[a], false, aiLanes[a]));
+  }
+
+  raceState = 'countdown';
+  countdownLeft = 3.0;
+  goTimer = 0;
+  raceTime = 0;
+  accumulator = 0;
+  playerSteer = 0;
+  camSnap = true;
+
+  setMode('race');
+  setText('countdown', '3');
+  setText('hBest', '--');
+}
+
+// =====================================================================
+// 8. PHYSICS
+// =====================================================================
+
+function forwardSpeed(car) {
+  return car.v.x * Math.sin(car.h) + car.v.z * Math.cos(car.h);
+}
+
+// Input from keyboard or touch. Steering is smoothed so it does not snap.
+function playerInput(dt) {
+  const left = touch.left || !!keys.left;
+  const right = touch.right || !!keys.right;
+  const target = (right ? 1 : 0) - (left ? 1 : 0);
+  playerSteer += (target - playerSteer) * Math.min(1, dt * 9);
+  const gas = touch.gas || !!keys.up;
+  const brake = touch.brake || !!keys.down || !!keys.space;
+  return { steer: playerSteer, throttle: gas ? 1 : 0, brake: brake ? 1 : 0 };
+}
+
+// AI driver: follows the waypoints ahead, with a lane offset and a per-car speed factor.
+function aiInput(car) {
+  const fs = forwardSpeed(car);
+  // Look further ahead at higher speed.
+  const look = 1 + Math.floor(Math.max(0, fs) / 18);
+  const wpCount = SAMPLES / WP_STEP;
+  const curWp = Math.floor(car.idx / WP_STEP);
+  const targetIdx = ((curWp + look) % wpCount) * WP_STEP;
+
+  const p = track.pts[targetIdx], n = track.nR[targetIdx];
+  const tx = p.x + n.x * car.laneOff;
+  const tz = p.z + n.z * car.laneOff;
+  const desired = Math.atan2(tx - car.pos.x, tz - car.pos.z);
+  const diff = wrapAngle(desired - car.h);
+
+  const steer = clamp(diff * 2.5, -1, 1);
+  // Slow down for corners.
+  const cornerFactor = 1 - Math.min(0.5, Math.abs(diff) * 0.8);
+  const target = PHYS.maxSpeed * car.speedFactor * cornerFactor;
+
+  let throttle = 0, brake = 0;
+  if (fs < target) throttle = 1;
+  else if (fs > target + 6) brake = 0.6;
+  return { steer, throttle, brake };
+}
+
+// Arcade car model: longitudinal speed, yaw from steering, and lateral grip that drops while drifting.
+function stepCar(car, inp, dt) {
+  let sh = Math.sin(car.h), ch = Math.cos(car.h);
+  const v = car.v;
+
+  // Split velocity into forward (fs) and right (ls) parts for the current heading.
+  let fs = v.x * sh + v.z * ch;
+  let ls = v.x * ch - v.z * sh;
+
+  // Longitudinal: throttle falls off near top speed.
+  if (inp.throttle > 0) {
+    fs += PHYS.accel * inp.throttle * Math.max(0, 1 - fs / PHYS.maxSpeed) * dt;
+  }
+  // Brake; when almost stopped, brake reverses the car.
+  if (inp.brake > 0) {
+    if (fs > 1) fs -= PHYS.brake * inp.brake * dt;
+    else fs = Math.max(fs - PHYS.reverseAccel * inp.brake * dt, -PHYS.reverseMax);
+  }
+  // Coasting slows the car when no pedal is pressed.
+  if (inp.throttle === 0 && inp.brake === 0) {
+    const roll = PHYS.roll * dt;
+    fs = Math.abs(fs) <= roll ? 0 : fs - Math.sign(fs) * roll;
+  }
+  fs -= fs * PHYS.drag * dt;
+
+  // Steering: yaw grows with speed, shrinks near top speed, and reverses in reverse gear.
+  const ratio = Math.min(1, Math.abs(fs) / PHYS.maxSpeed);
+  const authority = Math.min(1, Math.abs(fs) / 6);
+  const dir = fs >= 0 ? 1 : -1;
+  const yawRate = inp.steer * PHYS.turnRate * (1 - 0.45 * ratio) * authority * dir;
+
+  // Drift: high speed with hard steering lowers grip and bleeds a little speed.
+  const drift = clamp(ratio * Math.abs(inp.steer) * 1.4 - 0.4, 0, 1);
+  fs -= fs * 0.15 * drift * dt;
+
+  // Rebuild the world velocity with the new forward part and the old lateral part.
+  v.x = sh * fs + ch * ls;
+  v.z = ch * fs - sh * ls;
+
+  // Turn the car. Velocity keeps its old direction, so the car slides out of the turn.
+  car.h += yawRate * dt;
+  sh = Math.sin(car.h); ch = Math.cos(car.h);
+
+  // Damp the lateral part against the new heading.
+  const fs2 = v.x * sh + v.z * ch;
+  let ls2 = v.x * ch - v.z * sh;
+  const grip = PHYS.grip + (PHYS.gripDrift - PHYS.grip) * drift;
+  ls2 *= Math.exp(-grip * dt);
+  v.x = sh * fs2 + ch * ls2;
+  v.z = ch * fs2 - sh * ls2;
+
+  car.pos.x += v.x * dt;
+  car.pos.z += v.z * dt;
+}
+
+// Nearest centreline sample, searched in a window around the last known index.
+function findIndex(car) {
+  const N = SAMPLES, pts = track.pts;
+  let best = car.idx, bestD = Infinity;
+  for (let k = -40; k <= 40; k++) {
+    const i = (car.idx + k + N) % N;
+    const dx = car.pos.x - pts[i].x, dz = car.pos.z - pts[i].z;
+    const d = dx * dx + dz * dz;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+// Keeps the car inside the guardrails. Hitting the rail costs speed and bounces the car back.
+function constrainToTrack(car, i) {
+  const p = track.pts[i], n = track.nR[i];
+  const lat = (car.pos.x - p.x) * n.x + (car.pos.z - p.z) * n.z;
+  const lim = PHYS.maxLat;
+  if (Math.abs(lat) > lim) {
+    const sgn = Math.sign(lat);
+    const corr = lat - sgn * lim;
+    car.pos.x -= n.x * corr;
+    car.pos.z -= n.z * corr;
+    const vn = car.v.x * n.x + car.v.z * n.z;
+    if (vn * sgn > 0) {
+      car.v.x -= n.x * vn * 1.15;
+      car.v.z -= n.z * vn * 1.15;
+      car.v.multiplyScalar(0.985);
+    }
+  }
+}
+
+// Soft collision between cars: they push each other apart.
+function resolveCarCollisions() {
+  const minD = 2.4;
+  for (let a = 0; a < raceCars.length; a++) {
+    for (let b = a + 1; b < raceCars.length; b++) {
+      const A = raceCars[a], B = raceCars[b];
+      const dx = B.pos.x - A.pos.x, dz = B.pos.z - A.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.0001 && d < minD) {
+        const push = (minD - d) * 0.5;
+        const nx = dx / d, nz = dz / d;
+        A.pos.x -= nx * push; A.pos.z -= nz * push;
+        B.pos.x += nx * push; B.pos.z += nz * push;
+        A.v.multiplyScalar(0.97);
+        B.v.multiplyScalar(0.97);
+      }
+    }
+  }
+}
+
+// Called when a car crosses the start line forward. Records laps and detects the finish.
+function onLapCompleted(car) {
+  if (car.isPlayer) car.laps.push(raceTime - car.lapStart);
+  car.lapStart = raceTime;
+  if (car.crossings >= LAPS) {
+    car.finished = true;
+    car.finishTime = raceTime;
+    finishOrder.push(car);
+    if (car.isPlayer) raceState = 'finished';
+  }
+}
+
+// One fixed physics step for every car.
+function simStep(dt) {
+  if (raceState !== 'running') return;
+  raceTime += dt;
+
+  for (const car of raceCars) {
+    const inp = car.finished ? { steer: 0, throttle: 0, brake: 1 }
+      : (car.isPlayer ? playerInput(dt) : aiInput(car));
+    stepCar(car, inp, dt);
+
+    const ni = findIndex(car);
+    constrainToTrack(car, ni);
+
+    // Start-line crossing: the index jumps from the end of the loop back to the start.
+    const prev = car.idx;
+    car.idx = ni;
+    if (prev > SAMPLES * 0.75 && ni < SAMPLES * 0.25 && !car.finished) {
+      car.crossings++;
+      onLapCompleted(car);
+      if (raceState !== 'running') return;
+    }
+  }
+  resolveCarCollisions();
+}
+
+// =====================================================================
+// 9. RACE LOOP, CAMERA, HUD
+// =====================================================================
+
+function updateCamera(dt) {
+  const p = player;
+  const sh = Math.sin(p.h), ch = Math.cos(p.h);
+  const k = camSnap ? 1 : 1 - Math.exp(-dt * 6);
+  camSnap = false;
+
+  // Chase camera: behind and above the car, looking slightly ahead.
+  _vA.set(p.pos.x - sh * 8.5, 3.6, p.pos.z - ch * 8.5);
+  cameraRace.position.lerp(_vA, k);
+  _vB.set(p.pos.x + sh * 5, 1.1, p.pos.z + ch * 5);
+  camLook.lerp(_vB, k);
+  cameraRace.lookAt(camLook);
+
+  // Field of view widens slightly with speed.
+  const spd = Math.abs(forwardSpeed(p));
+  const targetFov = 60 + clamp(spd / PHYS.maxSpeed, 0, 1) * 12;
+  cameraRace.fov += (targetFov - cameraRace.fov) * k;
+  cameraRace.updateProjectionMatrix();
+
+  // The shadow camera follows the player.
+  sunLight.position.set(p.pos.x + 18, 42, p.pos.z + 26);
+  sunLight.target.position.set(p.pos.x, 0, p.pos.z);
+}
+
+function updateHud() {
+  const p = player;
+  const fs = forwardSpeed(p);
+  setText('hLap', `${Math.min(LAPS, p.crossings + 1)} / ${LAPS}`);
+  setText('hLapTime', fmtTime(Math.max(0, raceTime - p.lapStart)));
+  setText('hBest', p.laps.length ? fmtTime(Math.min(...p.laps)) : '--');
+  setText('hSpeed', `${Math.round(Math.abs(fs) * 3.6)} كم/س`);
+  // Race position: progress = completed crossings plus index on the lap.
+  const prog = c => c.crossings * SAMPLES + c.idx;
+  const rank = 1 + raceCars.filter(c => c !== p && prog(c) > prog(p)).length;
+  setText('hPos', `المركز ${rank} / ${raceCars.length}`);
+}
+
+function showFinish() {
+  finishShown = true;
+  setText('fTotal', fmtTime(player.finishTime));
+  setText('fBest', player.laps.length ? fmtTime(Math.min(...player.laps)) : '--');
+  setText('fPos', `${finishOrder.indexOf(player) + 1} / ${raceCars.length}`);
+  $('finish').classList.remove('hidden');
+}
+
+function updateRace(dt) {
+  // Countdown: 3, 2, 1, then GO
+  if (raceState === 'countdown') {
+    countdownLeft -= dt;
+    if (countdownLeft > 0) {
+      setText('countdown', String(Math.ceil(countdownLeft)));
+    } else {
+      raceState = 'running';
+      setText('countdown', 'انطلق!');
+      goTimer = 0.8;
+    }
+  } else if (goTimer > 0) {
+    goTimer -= dt;
+    if (goTimer <= 0) setText('countdown', '');
+  }
+
+  // Fixed-step physics
+  if (raceState === 'running') {
+    accumulator += dt;
+    let steps = 0;
+    while (accumulator >= FIXED_STEP && steps < 8) {
+      simStep(FIXED_STEP);
+      accumulator -= FIXED_STEP;
+      steps++;
+    }
+    if (steps >= 8) accumulator = 0;
+  }
+
+  // Finish overlay after a short delay so the car can roll over the line.
+  if (raceState === 'finished' && !finishShown) {
+    finishDelay -= dt;
+    if (finishDelay <= 0) showFinish();
+  }
+
+  // Copy simulation state to the meshes
+  for (const c of raceCars) {
+    c.group.position.set(c.pos.x, 0, c.pos.z);
+    c.group.rotation.y = c.h;
+  }
+
+  updateCamera(dt);
+  updateHud();
+
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, innerWidth, innerHeight);
+  renderer.clear();
+  renderer.render(sceneRace, cameraRace);
+}
+
+// =====================================================================
+// 10. INPUT BINDING AND MAIN LOOP
+// =====================================================================
+
+// Hold-style button: pressed while the finger is down.
+function bindHold(id, key) {
+  const el = $(id);
+  const down = e => {
+    e.preventDefault();
+    touch[key] = true;
+    el.classList.add('on');
+    try { el.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  };
+  const up = e => {
+    e.preventDefault();
+    touch[key] = false;
+    el.classList.remove('on');
+  };
+  el.addEventListener('pointerdown', down);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('lostpointercapture', up);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+function bindUI() {
+  bindHold('btnLeft', 'left');
+  bindHold('btnRight', 'right');
+  bindHold('btnGas', 'gas');
+  bindHold('btnBrake', 'brake');
+
+  $('btnExit').addEventListener('click', enterGarage);
+  $('btnAgain').addEventListener('click', () => startRace(selectedIndex));
+  $('btnToGarage').addEventListener('click', enterGarage);
+  $('btnRetry').addEventListener('click', () => location.reload());
+  $('btnContinue').addEventListener('click', () => setMode('garage'));
+
+  window.addEventListener('keydown', e => {
+    const k = KEYMAP[e.code];
+    if (!k) return;
+    keys[k] = true;
+    if (mode === 'race') e.preventDefault();
+  });
+  window.addEventListener('keyup', e => {
+    const k = KEYMAP[e.code];
+    if (k) keys[k] = false;
+  });
+  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = clamp((now - lastTime) / 1000, 0, 0.05);
+  lastTime = now;
+  if (mode === 'garage') updateGarage(dt);
+  else if (mode === 'race') updateRace(dt);
+}
+
+// =====================================================================
+// 11. BOOT
+// =====================================================================
+
+async function init() {
+  setupRenderer();
+  bindUI();
+  requestAnimationFrame(frame);
+
+  // Browsers block fetch() for GLB files opened from the local file system.
+  if (location.protocol === 'file:') {
+    showLoadError('افتح الصفحة عبر الإنترنت (http أو https) وليس من ملف محلي، فالمتصفح يمنع تحميل ملفات النماذج من الملفات المحلية.', [], false);
+    return;
+  }
+
+  buildTrack();
+  setupRaceScene();
+
+  const failed = await loadModels();
+  const loadedCount = templates.filter(Boolean).length;
+
+  if (loadedCount === 0) {
+    showLoadError('تعذر تحميل جميع النماذج. تأكد من وجود مجلد models بجانب index.html وأن الملفات تحمل الأسماء المطلوبة، ثم أعد المحاولة.', failed, false);
+    return;
+  }
+
+  buildGarage();
+
+  if (failed.length) {
+    // Show the errors, but let the player continue with the cars that loaded.
+    showLoadError('تعذر تحميل بعض النماذج. تأكد من رفعها داخل مجلد models بنفس الأسماء التالية:', failed, true);
+    return;
+  }
+
+  setMode('garage');
+}
+
+init().catch(err => {
+  console.error(err);
+  showLoadError('حدث خطأ غير متوقع أثناء التشغيل. أعد تحميل الصفحة.', [], false);
+});
+</script>
+</body>
+</html>
